@@ -10,6 +10,17 @@ GitHub Pages 網站來源位於 repository root 的 `gh-pages/`。
 
 Firebase client configuration lives in `gh-pages/firebase-config.js`; client config is public and must not contain service-account secrets. Protect Firebase data with Security Rules.
 
+## LINE Login
+
+LINE Login uses a Firebase HTTPS Function so the LINE channel secret never reaches the browser. Deploy the function from this repository with Firebase CLI:
+
+1. In LINE Developers, create a **LINE Login** channel and set its callback URL to `https://aa0958568559-bot.github.io/ccccc/` (the published `index.html`). Add `aa0958568559-bot.github.io` to Firebase Authentication's authorized domains.
+2. In `functions/.env.app1-4c873` (keep this file private), set `LINE_CHANNEL_ID` to the channel ID and `LINE_REDIRECT_URI` to the exact callback URL above. Set the channel secret with `firebase functions:secrets:set LINE_CHANNEL_SECRET`.
+3. Deploy with `firebase deploy --only functions:lineLogin --project app1-4c873`.
+4. Set `lineChannelId` in `gh-pages/firebase-config.js` and `lineAuthEndpoint` to `https://asia-east1-app1-4c873.cloudfunctions.net/lineLogin`. Copy the same public settings to `docs/firebase-config.js` if that folder is being used for preview.
+
+The function exchanges the authorization code, asks LINE to verify the ID token and nonce, then returns a Firebase custom token. The frontend completes sign-in through Firebase Authentication. Never put `LINE_CHANNEL_SECRET` in either client config file.
+
 
 
 
