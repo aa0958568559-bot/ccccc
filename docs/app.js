@@ -16,10 +16,15 @@
     {id:'s8',type:'event',title:'午休散步',note:'',date:dateISO,start:'12:30',end:'13:00',priority:'low',done:false,created:8},
     {id:'s9',type:'event',title:'專注工作時段',note:'完成簡報初稿',date:dateISO,start:'14:00',end:'15:30',priority:'high',done:false,created:9}
   ];
-  let items;
-  try { const saved=JSON.parse(localStorage.getItem('nichijou-items-v1')); items=Array.isArray(saved)?saved:seed; } catch { items=seed; }
+  const legacyItemsKey='nichijou-items-v1', guestItemsKey='nichijou-items-v1:guest', migratedUserKey='nichijou-items-v1:migrated-user';
+  const userItemsKey=uid=>`nichijou-items-v1:user:${uid}`;
+  function readStoredItems(key){try{const saved=JSON.parse(localStorage.getItem(key));return Array.isArray(saved)?saved:null}catch{return null}}
+  let itemsStoreKey=guestItemsKey;
+  let items=readStoredItems(guestItemsKey)||readStoredItems(legacyItemsKey)||seed;
+  if(!readStoredItems(guestItemsKey)&&readStoredItems(legacyItemsKey))localStorage.setItem(guestItemsKey,JSON.stringify(items));
+  let firebaseDb=null, firestoreApi=null, syncUserId=null, cloudSyncReady=false, applyingCloudData=false, cloudWriteTimer=null, stopCloudListener=null, lastCloudSignature='';
   let activeView='today', monthCursor=new Date(today.getFullYear(),today.getMonth(),1), selectedDate=dateISO, taskFilter='all', homeFilter='all', editingId=null, toastTimer;
-  const persist=()=>localStorage.setItem('nichijou-items-v1',JSON.stringify(items));
+  const persist=()=>{localStorage.setItem(itemsStoreKey,JSON.stringify(items));if(cloudSyncReady&&!applyingCloudData)queueCloudSave()};
   const fmt=(iso,opts={weekday:'short',month:'numeric',day:'numeric'})=>new Date(`${iso}T12:00:00`).toLocaleDateString('zh-TW',opts);
   const safe=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const isPast=date=>date<dateISO;
@@ -42,11 +47,68 @@
   $('#itemForm').addEventListener('submit',e=>{e.preventDefault();const title=$('#itemTitle').value.trim(),date=$('#itemDate').value,scheduled=$('#scheduleToggle').checked,type=scheduled?'event':'task',start=$('#itemStart').value,end=$('#itemEnd').value;if(!title||!date){$('#formError').textContent='請填寫名稱與日期。';return}if(scheduled&&start&&end&&end<=start){$('#formError').textContent='結束時間需晚於開始時間。';return}const old=items.find(i=>i.id===editingId);const obj={id:editingId||`i${Date.now()}${Math.random().toString(36).slice(2,5)}`,type,title,note:$('#itemNote').value.trim(),date,priority:$('#itemPriority').value,done:old?.done||false,created:old?.created||Date.now(),scheduled,start:scheduled?start:'',end:scheduled?end:''};if(old)items=items.map(i=>i.id===editingId?obj:i);else items.push(obj);persist();closeModal();renderAll();showToast(old?'已更新安排':scheduled?'已加入行事曆':'任務已新增')});
   function renderAll(){renderHeader();renderToday();if(activeView==='calendar')renderCalendar();if(activeView==='tasks')renderAllTasks();if(activeView==='reminders')loadReminderSettings()}
   const firebaseConfig=window.FIREBASE_CONFIG||{};
-  let firebaseAuth=null;
-  let googleProvider=null;
-  function setGoogleUser(user){googleUser=user;const signedIn=Boolean(user);$('#googleAccountName').textContent=signedIn?(user.displayName||'Google 使用者'):'尚未登入';$('#googleAccountEmail').textContent=signedIn?(user.email||''):'登入以連結你的 Google 帳號';$('#googleAvatar').textContent=signedIn?(user.photoURL?'✓':(user.displayName||'G').slice(0,1).toUpperCase()):'G';$('#googleSignInButton').classList.toggle('hidden',signedIn);$('#googleSignOut').classList.toggle('hidden',!signedIn);}
-  function friendlyAuthError(error){const messages={'auth/unauthorized-domain':'此網站網域尚未加入 Firebase 授權網域。','auth/popup-closed-by-user':'登入視窗已關閉，請再試一次。','auth/popup-blocked':'瀏覽器封鎖登入視窗，請允許彈出視窗後重試。','auth/cancelled-popup-request':'登入流程已取消。','auth/network-request-failed':'網路連線失敗，請檢查網路後重試。','auth/operation-not-allowed':'Firebase 尚未啟用 Google 登入提供者。'};return messages[error?.code]||'登入失敗，請確認 Firebase 設定後再試。'}
-  async function initFirebaseAuth(){const status=$('#googleAuthStatus');if(!firebaseConfig.apiKey||firebaseConfig.apiKey==='YOUR_API_KEY'||!firebaseConfig.projectId||firebaseConfig.projectId==='YOUR_PROJECT_ID'){status.textContent='Firebase 尚未設定。請在 firebase-config.js 貼上 Firebase 專案的 Web app 設定。';return}try{const [{initializeApp},authModule]=await Promise.all([import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js'),import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js')]);const app=initializeApp(firebaseConfig);firebaseAuth=authModule.getAuth(app);googleProvider=new authModule.GoogleAuthProvider();googleProvider.setCustomParameters({prompt:'select_account'});$('#googleSignInButton').addEventListener('click',async()=>{status.textContent='正在開啟 Google 登入…';try{await authModule.signInWithPopup(firebaseAuth,googleProvider)}catch(error){status.textContent=friendlyAuthError(error)}});$('#googleSignOut').addEventListener('click',async()=>{try{await authModule.signOut(firebaseAuth);status.textContent='已登出 Google。'}catch(error){status.textContent=friendlyAuthError(error)}});authModule.onAuthStateChanged(firebaseAuth,user=>{setGoogleUser(user);if(user)status.textContent=`已透過 Firebase 登入：${user.email||''}`;else if(status.textContent.startsWith('已透過 Firebase'))status.textContent='請使用 Google 帳號登入。'});status.textContent='Firebase 已連線，請使用 Google 帳號登入。'}catch(error){console.error('Firebase initialization failed:',error);status.textContent='無法連線 Firebase，請檢查網路與 firebase-config.js 設定。'}}
+  let firebaseAuth=null, googleProvider=null, googleUser=null, authApi=null, authReady=false;
+  function setAuthStatus(message){const status=$('#googleAuthStatus');if(status)status.textContent=message}
+  function setGoogleUser(user){
+    googleUser=user;const signedIn=Boolean(user),name=user?.displayName||user?.email?.split('@')[0]||'Google 使用者',initial=name.slice(0,1).toUpperCase();
+    $('#googleAccountName').textContent=signedIn?name:'尚未登入';$('#googleAccountEmail').textContent=signedIn?(user.email||'Google 帳號已驗證'):'登入以同步任務與行程';$('#googleAvatar').textContent=signedIn?initial:'G';
+    $('#googleSignInButton').classList.toggle('hidden',signedIn);$('#googleSignOut').classList.toggle('hidden',!signedIn);
+    $('#profileName').textContent=signedIn?name:'訪客模式';$('#profileEmail').textContent=signedIn?(user.email||'已連結 Google 帳號'):'資料保存在此裝置';$('#profileAvatar').textContent=signedIn?initial:'訪';
+    $('#profileAuthAction').textContent=signedIn?'登出':'登入';$('#profileAuthAction').disabled=!authReady;
+  }
+  function friendlyAuthError(error){const messages={'auth/unauthorized-domain':'這個網站網址尚未加入 Firebase 授權網域。','auth/popup-closed-by-user':'登入視窗已關閉，請再試一次。','auth/popup-blocked':'瀏覽器封鎖了登入視窗，請允許彈出視窗後重試。','auth/cancelled-popup-request':'登入流程已取消。','auth/network-request-failed':'網路連線失敗，請檢查網路後重試。','auth/operation-not-allowed':'Firebase 尚未啟用 Google 登入。','auth/invalid-api-key':'Firebase API key 無效，請檢查設定。','auth/too-many-requests':'登入嘗試過多，請稍後再試。'};return messages[error?.code]||`登入失敗：${error?.message||'請檢查 Firebase 設定後再試。'}`}
+  function queueCloudSave(){
+    if(!syncUserId||!cloudSyncReady||!firebaseDb||!firestoreApi||applyingCloudData)return;
+    const owner=syncUserId, snapshot=JSON.stringify(items);clearTimeout(cloudWriteTimer);
+    cloudWriteTimer=setTimeout(async()=>{
+      if(owner!==syncUserId)return;
+      try{lastCloudSignature=snapshot;await firestoreApi.setDoc(firestoreApi.doc(firebaseDb,'users',owner,'planner','main'),{items:JSON.parse(snapshot),updatedAt:firestoreApi.serverTimestamp()});setAuthStatus('已登入・任務與行程已同步');}
+      catch(error){lastCloudSignature='';console.error('Firestore save failed:',error);setAuthStatus('登入成功，但雲端同步失敗；資料暫存在此裝置。請確認 Firestore 已啟用且安全規則已部署。')}
+    },450);
+  }
+  function stopUserSync(){clearTimeout(cloudWriteTimer);cloudWriteTimer=null;if(stopCloudListener){stopCloudListener();stopCloudListener=null}syncUserId=null;cloudSyncReady=false;lastCloudSignature='';itemsStoreKey=guestItemsKey;items=readStoredItems(guestItemsKey)||readStoredItems(legacyItemsKey)||seed;renderAll()}
+  function startUserSync(user){
+    if(syncUserId===user.uid&&stopCloudListener)return;
+    if(stopCloudListener)stopCloudListener();clearTimeout(cloudWriteTimer);syncUserId=user.uid;cloudSyncReady=false;lastCloudSignature='';itemsStoreKey=userItemsKey(user.uid);
+    const cached=readStoredItems(itemsStoreKey);if(cached){items=cached;renderAll()}
+    setAuthStatus('Google 登入成功，正在載入你的任務與行程…');
+    const userDoc=firestoreApi.doc(firebaseDb,'users',user.uid,'planner','main');let creating=false;
+    stopCloudListener=firestoreApi.onSnapshot(userDoc,async snapshot=>{
+      if(syncUserId!==user.uid)return;
+      if(!snapshot.exists()){
+        if(creating)return;creating=true;
+        const accountCache=readStoredItems(itemsStoreKey),migratedTo=localStorage.getItem(migratedUserKey);let firstItems=accountCache,shouldMarkMigration=false;
+        if(!firstItems&&!migratedTo){firstItems=readStoredItems(guestItemsKey)||readStoredItems(legacyItemsKey);shouldMarkMigration=Boolean(firstItems)}
+        if(!firstItems)firstItems=seed;
+        applyingCloudData=true;items=firstItems;localStorage.setItem(itemsStoreKey,JSON.stringify(items));renderAll();applyingCloudData=false;
+        try{const initialSignature=JSON.stringify(firstItems);lastCloudSignature=initialSignature;await firestoreApi.setDoc(userDoc,{items:firstItems,updatedAt:firestoreApi.serverTimestamp()});if(syncUserId!==user.uid)return;if(shouldMarkMigration)localStorage.setItem(migratedUserKey,user.uid);cloudSyncReady=true;setAuthStatus('已登入・任務與行程已同步');}
+        catch(error){console.error('Firestore initialization failed:',error);cloudSyncReady=false;setAuthStatus('已登入，但雲端資料庫尚未就緒；資料暫存在此裝置。請啟用 Firestore 並部署安全規則。')}
+        finally{creating=false}
+        return;
+      }
+      const remoteItems=Array.isArray(snapshot.data().items)?snapshot.data().items:seed,signature=JSON.stringify(remoteItems);
+      if(signature===lastCloudSignature){cloudSyncReady=true;return}
+      if(cloudWriteTimer){cloudSyncReady=true;return}
+      applyingCloudData=true;items=remoteItems;lastCloudSignature=signature;localStorage.setItem(itemsStoreKey,signature);cloudSyncReady=true;renderAll();applyingCloudData=false;setAuthStatus('已登入・任務與行程已同步');
+    },error=>{cloudSyncReady=false;console.error('Firestore listener failed:',error);setAuthStatus('Google 登入成功，但無法讀取雲端資料。請檢查 Firestore 是否啟用及安全規則。')});
+  }
+  async function handleGoogleSignIn(){
+    if(!authReady||!firebaseAuth)return;$('#googleSignInButton').disabled=true;$('#profileAuthAction').disabled=true;setAuthStatus('正在開啟 Google 登入…');
+    try{await authApi.signInWithPopup(firebaseAuth,googleProvider)}catch(error){if(error?.code==='auth/popup-blocked'||error?.code==='auth/operation-not-supported-in-this-environment'){try{await authApi.signInWithRedirect(firebaseAuth,googleProvider);return}catch(redirectError){error=redirectError}}setAuthStatus(friendlyAuthError(error))}
+    finally{if(authReady){$('#googleSignInButton').disabled=false;$('#profileAuthAction').disabled=false}}
+  }
+  async function handleGoogleSignOut(){if(!firebaseAuth||!authApi)return;$('#googleSignOut').disabled=true;$('#profileAuthAction').disabled=true;try{await authApi.signOut(firebaseAuth);setAuthStatus('已登出 Google 帳號。任務保留在你的帳號中。')}catch(error){setAuthStatus(friendlyAuthError(error))}finally{$('#googleSignOut').disabled=false;$('#profileAuthAction').disabled=false}}
+  async function initFirebaseAuth(){
+    if(!firebaseConfig.apiKey||firebaseConfig.apiKey==='YOUR_API_KEY'||!firebaseConfig.projectId||firebaseConfig.projectId==='YOUR_PROJECT_ID'){setAuthStatus('Firebase 尚未設定。請檢查 firebase-config.js。');return}
+    try{
+      const [appModule,authModule,firestore]=await Promise.all([import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js'),import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js')]);
+      const app=appModule.getApps().length?appModule.getApp():appModule.initializeApp(firebaseConfig);authApi=authModule;firestoreApi=firestore;firebaseDb=firestore.getFirestore(app);firebaseAuth=authModule.getAuth(app);googleProvider=new authModule.GoogleAuthProvider();googleProvider.setCustomParameters({prompt:'select_account'});
+      try{await authModule.setPersistence(firebaseAuth,authModule.browserLocalPersistence)}catch(error){console.warn('Could not set browser-local auth persistence:',error)}
+      authReady=true;$('#googleSignInButton').disabled=false;$('#profileAuthAction').disabled=false;
+      $('#googleSignInButton').addEventListener('click',handleGoogleSignIn);$('#googleSignOut').addEventListener('click',handleGoogleSignOut);$('#profileAuthAction').addEventListener('click',()=>googleUser?handleGoogleSignOut():handleGoogleSignIn());
+      authModule.onAuthStateChanged(firebaseAuth,user=>{setGoogleUser(user);if(user)startUserSync(user);else{stopUserSync();setAuthStatus('尚未登入。登入 Google 後，任務與行程會同步到你的帳號。')}});
+    }catch(error){console.error('Firebase initialization failed:',error);setAuthStatus('無法連線 Firebase。請檢查網路及 firebase-config.js。')}
+  }
   const reminderDefaults={gmail:false,email:'',line:false,onDue:true,oneDay:false,time:'09:00'};
   function getReminderSettings(){try{return {...reminderDefaults,...JSON.parse(localStorage.getItem('nichijou-reminders-v1')||'{}')}}catch{return {...reminderDefaults}}}
   function loadReminderSettings(){const s=getReminderSettings();$('#gmailEnabled').checked=s.gmail;$('#reminderEmail').value=s.email;$('#emailField').classList.toggle('hidden',!s.gmail);$('#lineEnabled').checked=s.line;$('#lineSetup').classList.toggle('hidden',!s.line);$('#remindOnDue').checked=s.onDue;$('#remindOneDay').checked=s.oneDay;$('#reminderTime').value=s.time||'09:00'}
