@@ -18,7 +18,7 @@
       <nav class="nav-list" aria-label="主要導覽">
         <button class="nav-item active" data-view="today"><span class="nav-icon">◷</span>今日總覽</button>
         <button class="nav-item" data-view="calendar"><span class="nav-icon">▦</span>行事曆</button>
-        <button class="nav-item" data-view="tasks"><span class="nav-icon">☷</span>所有任務<span class="nav-count" id="taskCount">0</span></button><button class="nav-item" data-view="reminders"><span class="nav-icon">鈴</span>提醒設定</button>
+        <button class="nav-item" data-view="tasks"><span class="nav-icon">☷</span>所有任務<span class="nav-count" id="taskCount">0</span></button><button class="nav-item" data-view="review"><span class="nav-icon">▤</span>每週回顧</button><button class="nav-item" data-view="reminders"><span class="nav-icon">鈴</span>提醒設定</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="focus-card"><span class="focus-spark">✿</span><p>慢慢來，也很好。<br><strong>熊貓阿墨與陸龜慢慢。</strong></p><span class="focus-line"></span></div>
@@ -54,9 +54,32 @@
         <div class="task-controls panel"><div class="task-tabs" id="taskTabs"><button class="selected" data-filter="all">全部 <span id="allCount">0</span></button><button data-filter="active">未完成 <span id="activeCount">0</span></button><button data-filter="done">已完成 <span id="doneCount">0</span></button></div><label class="search-box"><span>⌕</span><input id="taskSearch" placeholder="搜尋任務…" type="search" /></label></div>
         <div class="all-task-list" id="allTaskList"></div>
       </section>
+      <section class="view" id="reviewView">
+        <div class="view-title-row">
+          <div><div class="eyebrow"><span class="eyebrow-dot"></span>回望步伐，安排下一週</div><h1>每週回顧</h1><p class="subtitle">依任務到期日整理本週進度與行程。</p></div>
+          <div class="review-actions">
+            <button class="secondary-button" id="reviewPrevWeek" type="button">‹ 上週</button>
+            <button class="secondary-button" id="reviewThisWeek" type="button">本週</button>
+            <button class="secondary-button" id="reviewNextWeek" type="button">下週 ›</button>
+          </div>
+        </div>
+        <div class="review-range-row"><div><div class="section-kicker">WEEKLY REVIEW</div><h2 id="reviewRangeTitle"></h2></div><div class="backup-actions"><button class="secondary-button" id="exportDataBtn" type="button">下載資料備份</button><button class="secondary-button" id="importDataBtn" type="button">匯入備份</button><input class="visually-hidden" id="importDataFile" type="file" accept="application/json,.json" /></div></div>
+        <div class="summary-grid review-summary-grid">
+          <article class="summary-card"><div class="summary-top"><span>本週任務</span><span class="summary-icon mint">☷</span></div><div class="summary-value"><strong id="reviewTaskTotal">0</strong><span>項到期</span></div><div class="summary-note">依任務到期日計算</div></article>
+          <article class="summary-card"><div class="summary-top"><span>目前已完成</span><span class="summary-icon mint">✓</span></div><div class="summary-value"><strong id="reviewCompletedTotal">0</strong><span>項任務</span></div><div class="summary-note">顯示目前完成狀態</div></article>
+          <article class="summary-card"><div class="summary-top"><span>完成比例</span><span class="summary-icon lavender">％</span></div><div class="summary-value"><strong id="reviewCompletionRate">0%</strong></div><div class="summary-foot"><div class="progress-track"><span id="reviewProgressBar"></span></div></div></article>
+          <article class="summary-card"><div class="summary-top"><span>已排定時段</span><span class="summary-icon peach">◷</span></div><div class="summary-value"><strong id="reviewScheduledTotal">0</strong><span>個安排</span></div><div class="summary-note">行程與排程任務</div></article>
+        </div>
+        <div class="review-grid">
+          <section class="panel review-panel"><div class="panel-heading"><div><div class="section-kicker">DAILY RHYTHM</div><h2>每日任務進度</h2></div></div><div id="weeklyBars" class="weekly-bars"></div></section>
+          <section class="panel review-panel"><div class="panel-heading"><div><div class="section-kicker">STILL IN PROGRESS</div><h2>尚未完成</h2></div></div><div id="weeklyOpenTasks" class="weekly-open-tasks"></div></section>
+          <section class="panel review-panel review-events-panel"><div class="panel-heading"><div><div class="section-kicker">ON YOUR CALENDAR</div><h2>本週已排定</h2></div></div><div id="weeklyEvents" class="weekly-events"></div></section>
+        </div>
+        <p class="review-footnote">完成數依任務到期日歸週，資料目前沒有記錄實際完成日期；匯入備份會合併新項目並略過相同 ID。</p>
+      </section>
     </main>
   </div>
-  <div class="mobile-nav"><button class="active" data-view="today"><span>◷</span>今天</button><button data-view="calendar"><span>▦</span>行事曆</button><button data-view="tasks"><span>☷</span>任務</button><button data-view="reminders"><span>鈴</span>提醒</button></div>
+  <div class="mobile-nav"><button class="active" data-view="today"><span>◷</span>今天</button><button data-view="calendar"><span>▦</span>行事曆</button><button data-view="tasks"><span>☷</span>任務</button><button data-view="review"><span>▤</span>回顧</button><button data-view="reminders"><span>鈴</span>提醒</button></div>
 
   <div class="modal-backdrop" id="modalBackdrop" aria-hidden="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-header"><div><div class="section-kicker" id="modalKicker">MAKE IT HAPPEN</div><h2 id="modalTitle">新增任務</h2></div><button class="close-modal" id="closeModal" aria-label="關閉">×</button></div><form id="itemForm"><label class="field-label">名稱<input id="itemTitle" name="title" required maxlength="90" placeholder="例如：整理本週工作計畫" /></label><label class="field-label">備註（選填）<textarea id="itemNote" name="note" rows="2" placeholder="補充一些細節…"></textarea></label><div class="form-row"><label class="field-label">日期<input id="itemDate" name="date" type="date" required /></label><label class="field-label">優先級<select id="itemPriority" name="priority"><option value="normal">一般</option><option value="high">高</option><option value="low">低</option></select></label></div><label class="switch-row"><span><strong>安排到行事曆</strong><small>為這項任務設定開始與結束時間</small></span><input id="scheduleToggle" type="checkbox" /><span class="switch-ui"></span></label><div class="form-row time-fields hidden" id="timeFields"><label class="field-label">開始<input id="itemStart" name="start" type="time" value="09:00" /></label><label class="field-label">結束<input id="itemEnd" name="end" type="time" value="10:00" /></label></div><div class="form-error" id="formError"></div><div class="modal-actions"><button type="button" class="secondary-button" id="cancelModal">取消</button><button type="submit" class="primary-button">儲存</button></div></form></section></div>
   <div class="toast" id="toast" role="status"></div>
