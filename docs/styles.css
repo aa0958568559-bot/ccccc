@@ -53,3 +53,10 @@ body{background-color:var(--bg);background-image:radial-gradient(ellipse at 83% 
 
 @media(max-width:700px){.view#reviewView .view-title-row{flex-wrap:wrap}.review-actions{width:100%;justify-content:flex-start}.review-summary-grid .summary-card:last-child{grid-column:auto}}
 .selected-item .card-actions{flex:0 0 auto}
+.task-smart-filters{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:-3px 0 15px}
+.task-smart-filters button{padding:7px 11px;border:1px solid #e8e3d8;border-radius:999px;background:#fffdf8;color:#7d877e;font-size:10px;transition:.15s}
+.task-smart-filters button:hover{border-color:#9bad8e;color:#526f55}
+.task-smart-filters button.selected{border-color:#dce6d6;background:#eaf0e4;color:#4b704e;font-weight:600}
+.repeat-tag{color:#77886b;white-space:nowrap}
+.field-help{color:#929b94;font-size:9px;font-weight:400;line-height:1.6}
+@media(max-width:700px){.task-smart-filters{gap:6px;margin:0 0 13px}.task-smart-filters button{padding:7px 9px;font-size:9px}}
