@@ -114,3 +114,4 @@ body{background-color:var(--bg);background-image:radial-gradient(ellipse at 83% 
 .search-box:focus-within{outline:2px solid #4c6f55;outline-offset:2px;border-color:#4c6f55}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid #4c6f55;outline-offset:2px}
 .search-box input:focus-visible{outline:none}
+.task-empty-reset{min-height:34px;margin-top:3px;padding:7px 12px;border-radius:8px;background:#f4f7ef}
