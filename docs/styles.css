@@ -72,3 +72,30 @@ body{background-color:var(--bg);background-image:radial-gradient(ellipse at 83% 
 
 .task-template-tools{margin:0 0 14px;padding:10px 12px;border:1px solid #e9e4d8;border-radius:10px;background:#faf9f3}.task-template-tools>summary{cursor:pointer;color:#71836e;font-size:10px;font-weight:600;list-style:none}.task-template-tools>summary::-webkit-details-marker{display:none}.task-template-tools>summary:before{content:'＋';display:inline-block;width:18px;color:#7e9a75}.task-template-tools[open]>summary:before{content:'−'}.template-apply-row{display:grid;grid-template-columns:65px minmax(0,1fr) auto;align-items:center;gap:7px;margin:11px 0 8px}.template-apply-row label{font-size:9px;color:#7c877a}.template-apply-row select,.template-save-row input{min-width:0;width:100%;border:1px solid #e8dfd1;border-radius:7px;padding:8px 9px;background:#fffefa;color:#4c594e;font-size:9px}.template-apply-row .secondary-button,.template-save-row .secondary-button{height:32px;padding:0 10px;font-size:9px}.template-save-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}.template-delete-button{margin-top:8px;padding:4px 0;border:0;background:none;color:#ad7668;font-size:9px}.task-template-tools .field-help{display:block;margin-top:7px}.task-template-tools>summary:focus-visible,.template-delete-button:focus-visible,.checklist-add:focus-visible{outline:2px solid #78956e;outline-offset:2px}
 @media(max-width:700px){.task-template-tools{padding:9px 10px}.template-apply-row{grid-template-columns:55px minmax(0,1fr) auto;gap:5px}.template-apply-row .secondary-button,.template-save-row .secondary-button{padding:0 8px;font-size:8px}}
+
+/* 阿墨與慢慢陪伴各個頁面；慶祝動畫保持短暫、輕巧。 */
+.top-mascots{display:inline-flex;align-items:center;gap:2px;padding:4px 7px;border:1px solid #e6ecdf;border-radius:999px;background:#f4f7ef;font-size:15px;line-height:1}
+.top-mascots span:first-child{animation:mascot-bob 2.8s ease-in-out infinite}
+.top-mascots span:last-child{animation:mascot-bob 2.8s ease-in-out .35s infinite}
+.mascot-pair{z-index:1;display:flex;align-items:center;gap:8px;margin-left:auto;padding-right:2px}
+.mascot-pair>span{display:grid;justify-items:center;gap:2px;font-size:24px;line-height:1}
+.mascot-pair small{font-size:8px;color:#75846e;white-space:nowrap}
+.mascot-panda{animation:mascot-bob 3s ease-in-out infinite}
+.mascot-tortoise{animation:mascot-bob 3s ease-in-out .45s infinite}
+.mascot-empty{display:grid;justify-items:center;gap:7px;line-height:1.7}
+.mascot-empty-art{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;min-height:42px;font-size:25px;line-height:1}
+.mascot-empty-art>span{display:inline-block;animation:mascot-bob 2.7s ease-in-out infinite}
+.mascot-empty-art .mascot-empty-tortoise{animation-delay:.4s}
+.mascot-empty-art i{position:absolute;top:-3px;right:-13px;color:#c1aa68;font-size:12px;font-style:normal;animation:sparkle 1.8s ease-in-out infinite}
+.mascot-cheer{position:fixed;z-index:31;left:50%;bottom:72px;display:flex;align-items:flex-end;gap:6px;opacity:0;pointer-events:none;transform:translate(-50%,12px) scale(.7)}
+.mascot-cheer.show{animation:mascot-pop 2.05s cubic-bezier(.2,.75,.25,1) both}
+.mascot-cheer>span{filter:drop-shadow(0 3px 3px #263a251c);font-size:36px;line-height:1}
+.mascot-cheer .cheer-panda{animation:cheer-hop .48s ease-in-out .15s 3}
+.mascot-cheer .cheer-tortoise{font-size:31px;animation:cheer-hop .55s ease-in-out .32s 3}
+.mascot-cheer .cheer-spark{align-self:center;color:#d3b65f;font-size:18px;animation:sparkle .6s ease-in-out infinite}
+@keyframes mascot-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes sparkle{0%,100%{opacity:.45;transform:scale(.8) rotate(-10deg)}50%{opacity:1;transform:scale(1.15) rotate(10deg)}}
+@keyframes cheer-hop{0%,100%{transform:translateY(0) rotate(0)}45%{transform:translateY(-10px) rotate(-5deg)}70%{transform:translateY(0) rotate(4deg)}}
+@keyframes mascot-pop{0%{opacity:0;transform:translate(-50%,16px) scale(.65)}14%{opacity:1;transform:translate(-50%,-2px) scale(1.08)}24%{transform:translate(-50%,0) scale(1)}72%{opacity:1;transform:translate(-50%,0) scale(1)}100%{opacity:0;transform:translate(-50%,12px) scale(.92)}}
+@media(max-width:480px){.top-actions{gap:6px}.top-mascots{padding:4px 5px;font-size:13px}.today-date{font-size:9px}.mascot-pair{gap:5px}.mascot-pair>span{font-size:21px}}
+@media(prefers-reduced-motion:reduce){.top-mascots span,.mascot-pair>span,.mascot-empty-art>span,.mascot-empty-art i,.mascot-cheer>span{animation:none!important}.mascot-cheer.show{animation:none!important;opacity:1;transform:translate(-50%,0) scale(1)}}
