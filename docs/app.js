@@ -18,13 +18,15 @@
   ];
   const legacyItemsKey='nichijou-items-v1', guestItemsKey='nichijou-items-v1:guest', migratedUserKey='nichijou-items-v1:migrated-user';
   const userItemsKey=uid=>`nichijou-items-v1:user:${uid}`;
+  const syncedItemsKey=uid=>`nichijou-items-v1:synced:${uid}`;
   function readStoredItems(key){try{const saved=JSON.parse(localStorage.getItem(key));return Array.isArray(saved)?saved:null}catch{return null}}
+  function saveSyncedItems(uid,signature){try{localStorage.setItem(syncedItemsKey(uid),signature)}catch(error){console.warn('Could not cache the last synced snapshot:',error)}}
   let itemsStoreKey=guestItemsKey;
   let items=readStoredItems(guestItemsKey)||readStoredItems(legacyItemsKey)||seed;
   if(!readStoredItems(guestItemsKey)&&readStoredItems(legacyItemsKey))localStorage.setItem(guestItemsKey,JSON.stringify(items));
-  let firebaseDb=null, firestoreApi=null, syncUserId=null, cloudSyncReady=false, applyingCloudData=false, cloudWriteTimer=null, stopCloudListener=null, lastCloudSignature='';
+  let firebaseDb=null, firestoreApi=null, syncUserId=null, cloudSyncReady=false, applyingCloudData=false, cloudWriteTimer=null, stopCloudListener=null, lastCloudSignature='', syncStartItems=[], localEditsDuringSync=false;
   let activeView='today', monthCursor=new Date(today.getFullYear(),today.getMonth(),1), selectedDate=dateISO, taskFilter='all', smartFilter='all', tagFilter='', homeFilter='all', expandedChecklistIds=new Set(), editingId=null, modalType='task', modalReturnFocus=null, toastTimer, reviewWeekOffset=0;
-  const persist=()=>{localStorage.setItem(itemsStoreKey,JSON.stringify(items));if(cloudSyncReady&&!applyingCloudData)queueCloudSave()};
+  const persist=()=>{localStorage.setItem(itemsStoreKey,JSON.stringify(items));if(syncUserId&&!cloudSyncReady&&!applyingCloudData)localEditsDuringSync=true;if(cloudSyncReady&&!applyingCloudData)queueCloudSave()};
   const fmt=(iso,opts={weekday:'short',month:'numeric',day:'numeric'})=>new Date(`${iso}T12:00:00`).toLocaleDateString('zh-TW',opts);
   const safe=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const isPast=date=>date<dateISO;
@@ -62,7 +64,17 @@
   function getTaskTemplates(){return [...builtInTaskTemplates,...readCustomTaskTemplates()]}
   function renderTaskTemplates(){const select=$('#taskTemplateSelect'),selected=select.value;select.innerHTML='';const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='選擇範本…';select.append(placeholder);const builtinGroup=document.createElement('optgroup');builtinGroup.label='內建範本';builtInTaskTemplates.forEach(template=>{const option=document.createElement('option');option.value=template.id;option.textContent=template.name;builtinGroup.append(option)});select.append(builtinGroup);const custom=readCustomTaskTemplates();if(custom.length){const customGroup=document.createElement('optgroup');customGroup.label='自訂範本';custom.forEach(template=>{const option=document.createElement('option');option.value=template.id;option.textContent=template.name;customGroup.append(option)});select.append(customGroup)}select.value=[...select.options].some(option=>option.value===selected)?selected:'';const selectedTemplate=custom.find(template=>template.id===select.value);$('#deleteTaskTemplate').classList.toggle('hidden',!selectedTemplate);$('#taskTemplateName').value=selectedTemplate?.name||'';$('#saveTaskTemplate').textContent=selectedTemplate?'更新範本':'儲存目前內容'}
   function applyTaskTemplate(){const template=getTaskTemplates().find(item=>item.id===$('#taskTemplateSelect').value);if(!template){showToast('請先選擇範本');return}$('#itemTitle').value=template.title;$('#itemNote').value=template.note;$('#itemPriority').value=template.priority;$('#itemTags').value=template.tags.join(', ');renderChecklistEditor(template.checklist.map(step=>({...step,id:'c'+Date.now()+Math.random().toString(36).slice(2,6),done:false})));showToast('範本已套用；儲存任務後生效')}
-  function saveTaskTemplate(){const name=$('#taskTemplateName').value.trim(),title=$('#itemTitle').value.trim(),checklist=readChecklistEditor();if(!name){showToast('請輸入範本名稱');$('#taskTemplateName').focus();return}if(!title&&!checklist.length){showToast('先填寫任務名稱或步驟');return}const templates=readCustomTaskTemplates(),existing=templates.find(template=>template.name.toLocaleLowerCase()===name.toLocaleLowerCase()),template={id:existing?.id||'custom-'+Date.now()+Math.random().toString(36).slice(2,6),name,title:title||name,note:$('#itemNote').value.trim(),priority:$('#itemPriority').value,tags:normalizeTags($('#itemTags').value),checklist};if(existing)templates[templates.indexOf(existing)]=template;else if(templates.length>=30){showToast('最多保存 30 個自訂範本');return}else templates.push(template);writeCustomTaskTemplates(templates);$('#taskTemplateName').value='';renderTaskTemplates();$('#taskTemplateSelect').value=template.id;renderTaskTemplates();showToast(existing?'自訂範本已更新':'自訂範本已儲存')}
+  function saveTaskTemplate(){
+    const name=$('#taskTemplateName').value.trim(),title=$('#itemTitle').value.trim(),checklist=readChecklistEditor();
+    if(!name){showToast('請輸入範本名稱');$('#taskTemplateName').focus();return}
+    if(!title&&!checklist.length){showToast('先填寫任務名稱或步驟');return}
+    const templates=readCustomTaskTemplates(),selected=templates.find(template=>template.id===$('#taskTemplateSelect').value),nameMatch=templates.find(template=>template.name.toLocaleLowerCase()===name.toLocaleLowerCase());
+    if(selected&&nameMatch&&nameMatch.id!==selected.id){showToast('已有同名範本，請改用其他名稱');$('#taskTemplateName').focus();return}
+    const existing=selected||nameMatch,template={id:existing?.id||'custom-'+Date.now()+Math.random().toString(36).slice(2,6),name,title:title||name,note:$('#itemNote').value.trim(),priority:$('#itemPriority').value,tags:normalizeTags($('#itemTags').value),checklist};
+    if(existing)templates[templates.indexOf(existing)]=template;else if(templates.length>=30){showToast('最多保存 30 個自訂範本');return}else templates.push(template);
+    try{writeCustomTaskTemplates(templates)}catch(error){console.error('Task template save failed:',error);showToast('範本儲存失敗，請確認瀏覽器儲存空間');return}
+    renderTaskTemplates();$('#taskTemplateSelect').value=template.id;renderTaskTemplates();showToast(existing?'自訂範本已更新':'自訂範本已儲存')
+  }
   function deleteTaskTemplate(){const id=$('#taskTemplateSelect').value,template=readCustomTaskTemplates().find(item=>item.id===id);if(!template)return;if(!confirm('確定要刪除範本「'+template.name+'」嗎？'))return;writeCustomTaskTemplates(readCustomTaskTemplates().filter(item=>item.id!==id));renderTaskTemplates();showToast('自訂範本已刪除')}
   function nextRepeatDate(item){const ordinal=iso=>{const parts=iso.split('-').map(Number);return Date.UTC(parts[0],parts[1]-1,parts[2])/86400000},due=new Date(item.date+'T12:00:00'),elapsed=Math.max(0,ordinal(dateISO)-ordinal(item.date));if(item.repeat==='daily'){due.setDate(due.getDate()+elapsed+1);return localISO(due)}if(item.repeat==='weekly'){due.setDate(due.getDate()+(Math.floor(elapsed/7)+1)*7);return localISO(due)}const monthGap=(today.getFullYear()-due.getFullYear())*12+today.getMonth()-due.getMonth(),anchorDay=Number(item.repeatDay)||due.getDate();let steps=item.date>dateISO?1:Math.max(1,monthGap+(today.getDate()>=anchorDay?1:0));const calculate=()=>{const absoluteMonth=due.getMonth()+steps,year=due.getFullYear()+Math.floor(absoluteMonth/12),month=absoluteMonth%12,lastDay=new Date(year,month+1,0).getDate();return localISO(new Date(year,month,Math.min(anchorDay,lastDay)))};let next=calculate();if(next<=dateISO){steps++;next=calculate()}return next}
   const dueLabel=date=>date===dateISO?'今天':isPast(date)?`逾期 ${fmt(date,{month:'numeric',day:'numeric'})}`:fmt(date,{month:'numeric',day:'numeric'});
@@ -117,15 +129,18 @@
     const owner=syncUserId, snapshot=JSON.stringify(items);clearTimeout(cloudWriteTimer);
     cloudWriteTimer=setTimeout(async()=>{
       if(owner!==syncUserId)return;
-      try{lastCloudSignature=snapshot;await firestoreApi.setDoc(firestoreApi.doc(firebaseDb,'users',owner,'planner','main'),{items:JSON.parse(snapshot),updatedAt:firestoreApi.serverTimestamp()});setAuthStatus('已登入・任務與行程已同步');}
-      catch(error){lastCloudSignature='';console.error('Firestore save failed:',error);setAuthStatus('登入成功，但雲端同步失敗；資料暫存在此裝置。請確認 Firestore 已啟用且安全規則已部署。')}
+      cloudWriteTimer=null;
+      try{lastCloudSignature=snapshot;await firestoreApi.setDoc(firestoreApi.doc(firebaseDb,'users',owner,'planner','main'),{items:JSON.parse(snapshot),updatedAt:firestoreApi.serverTimestamp()});saveSyncedItems(owner,snapshot);if(owner===syncUserId)setAuthStatus('已登入・任務與行程已同步');}
+      catch(error){if(owner===syncUserId){lastCloudSignature='';setAuthStatus('登入成功，但雲端同步失敗；資料暫存在此裝置。請確認 Firestore 已啟用且安全規則已部署。')}console.error('Firestore save failed:',error)}
     },450);
   }
-  function stopUserSync(){clearTimeout(cloudWriteTimer);cloudWriteTimer=null;if(stopCloudListener){stopCloudListener();stopCloudListener=null}syncUserId=null;cloudSyncReady=false;lastCloudSignature='';itemsStoreKey=guestItemsKey;items=readStoredItems(guestItemsKey)||readStoredItems(legacyItemsKey)||seed;renderAll()}
+  function cloneItems(list){return JSON.parse(JSON.stringify(list))}
+  function mergeLocalChanges(baseItems,localItems,remoteItems){const byId=list=>new Map(list.map(item=>[item.id,item])),base=byId(baseItems),local=byId(localItems),merged=byId(remoteItems),ids=new Set([...base.keys(),...local.keys()]);for(const id of ids){const before=base.get(id),current=local.get(id);if(JSON.stringify(before)===JSON.stringify(current))continue;if(current)merged.set(id,current);else merged.delete(id)}return [...merged.values()]}
+  function stopUserSync(){clearTimeout(cloudWriteTimer);cloudWriteTimer=null;if(stopCloudListener){stopCloudListener();stopCloudListener=null}syncUserId=null;cloudSyncReady=false;lastCloudSignature='';syncStartItems=[];localEditsDuringSync=false;itemsStoreKey=guestItemsKey;items=readStoredItems(guestItemsKey)||readStoredItems(legacyItemsKey)||seed;renderAll()}
   function startUserSync(user){
     if(syncUserId===user.uid&&stopCloudListener)return;
-    if(stopCloudListener)stopCloudListener();clearTimeout(cloudWriteTimer);syncUserId=user.uid;cloudSyncReady=false;lastCloudSignature='';itemsStoreKey=userItemsKey(user.uid);
-    const cached=readStoredItems(itemsStoreKey);if(cached){items=cached;renderAll()}
+    if(stopCloudListener)stopCloudListener();clearTimeout(cloudWriteTimer);cloudWriteTimer=null;syncUserId=user.uid;cloudSyncReady=false;lastCloudSignature='';itemsStoreKey=userItemsKey(user.uid);
+    const cached=readStoredItems(itemsStoreKey),synced=readStoredItems(syncedItemsKey(user.uid));if(cached){items=cached;renderAll()}syncStartItems=synced||cloneItems(items);localEditsDuringSync=Boolean(cached&&synced&&JSON.stringify(cached)!==JSON.stringify(synced));
     setAuthStatus('Google 登入成功，正在載入你的任務與行程…');
     const userDoc=firestoreApi.doc(firebaseDb,'users',user.uid,'planner','main');let creating=false;
     stopCloudListener=firestoreApi.onSnapshot(userDoc,async snapshot=>{
@@ -135,16 +150,17 @@
         const accountCache=readStoredItems(itemsStoreKey),migratedTo=localStorage.getItem(migratedUserKey);let firstItems=accountCache,shouldMarkMigration=false;
         if(!firstItems&&!migratedTo){firstItems=readStoredItems(guestItemsKey)||readStoredItems(legacyItemsKey);shouldMarkMigration=Boolean(firstItems)}
         if(!firstItems)firstItems=seed;
-        applyingCloudData=true;items=firstItems;localStorage.setItem(itemsStoreKey,JSON.stringify(items));renderAll();applyingCloudData=false;
-        try{const initialSignature=JSON.stringify(firstItems);lastCloudSignature=initialSignature;await firestoreApi.setDoc(userDoc,{items:firstItems,updatedAt:firestoreApi.serverTimestamp()});if(syncUserId!==user.uid)return;if(shouldMarkMigration)localStorage.setItem(migratedUserKey,user.uid);cloudSyncReady=true;setAuthStatus('已登入・任務與行程已同步');}
+        applyingCloudData=true;items=firstItems;syncStartItems=cloneItems(firstItems);localEditsDuringSync=false;localStorage.setItem(itemsStoreKey,JSON.stringify(items));renderAll();applyingCloudData=false;
+        try{const initialSignature=JSON.stringify(firstItems);lastCloudSignature=initialSignature;await firestoreApi.setDoc(userDoc,{items:JSON.parse(initialSignature),updatedAt:firestoreApi.serverTimestamp()});saveSyncedItems(user.uid,initialSignature);if(syncUserId!==user.uid)return;if(shouldMarkMigration)localStorage.setItem(migratedUserKey,user.uid);cloudSyncReady=true;if(localEditsDuringSync){localEditsDuringSync=false;queueCloudSave()}setAuthStatus('已登入・任務與行程已同步');}
         catch(error){console.error('Firestore initialization failed:',error);cloudSyncReady=false;setAuthStatus('已登入，但雲端資料庫尚未就緒；資料暫存在此裝置。請啟用 Firestore 並部署安全規則。')}
         finally{creating=false}
         return;
       }
-      const remoteItems=Array.isArray(snapshot.data().items)?snapshot.data().items:seed,signature=JSON.stringify(remoteItems);
-      if(signature===lastCloudSignature){cloudSyncReady=true;return}
+      let remoteItems=Array.isArray(snapshot.data().items)?snapshot.data().items:seed;const signature=JSON.stringify(remoteItems);
+      if(signature===lastCloudSignature){cloudSyncReady=true;saveSyncedItems(user.uid,signature);return}
       if(cloudWriteTimer){cloudSyncReady=true;return}
-      applyingCloudData=true;items=remoteItems;lastCloudSignature=signature;localStorage.setItem(itemsStoreKey,signature);cloudSyncReady=true;renderAll();applyingCloudData=false;setAuthStatus('已登入・任務與行程已同步');
+      if(localEditsDuringSync)remoteItems=mergeLocalChanges(syncStartItems,items,remoteItems);
+      const mergedSignature=JSON.stringify(remoteItems);applyingCloudData=true;items=remoteItems;syncStartItems=cloneItems(remoteItems);localEditsDuringSync=false;lastCloudSignature=mergedSignature;localStorage.setItem(itemsStoreKey,mergedSignature);if(mergedSignature===signature)saveSyncedItems(user.uid,signature);cloudSyncReady=true;renderAll();applyingCloudData=false;if(mergedSignature!==signature)queueCloudSave();setAuthStatus('已登入・任務與行程已同步');
     },error=>{cloudSyncReady=false;console.error('Firestore listener failed:',error);setAuthStatus('Google 登入成功，但無法讀取雲端資料。請檢查 Firestore 是否啟用及安全規則。')});
   }
   async function handleGoogleSignIn(){
